@@ -2,23 +2,10 @@ import { quoteHeaders, testSafe } from '../../preview'
 import { useEffect, useRef, useState } from 'react'
 import { useSmartWallets } from '@privy-io/react-auth/smart-wallets'
 import { decodeFunctionData, erc20Abi, formatUnits, isAddress, isHex } from 'viem'
-import { gnosisUsdc, stableUsdt0 } from '../Ramp/pixQuote'
-import { humanToRaw, TOKENS } from '../Ramp/rampRoutes'
+import { walletSwapRoutes as routes } from '../BridgeCatalog/catalog'
+import { humanToRaw } from '../Ramp/rampRoutes'
 import { asRecord, parseResponseBody, readString } from '../Ramp/rampApi'
 import type { SwapQuoteResponse } from './useSwap'
-
-const brla = { symbol: 'BRLA', chain: 'polygon', id: 137, token: TOKENS.brla.polygon, decimals: 18 }
-const brs = { symbol: 'BRS', chain: 'base', id: 8453, token: '0x0000006238e3C7797Ae71827da303560bae1B125', decimals: 6 }
-const reverseRoutes = [
-  { ...gnosisUsdc, id: 100, decimals: 6 },
-  { ...stableUsdt0, id: 988, decimals: 6 },
-].flatMap(from => [brla, brs].map(to => ({ from, to: { ...to, label: to.symbol + ' · ' + to.chain } })))
-const routes = [...reverseRoutes,
-  { from: brla, to: gnosisUsdc },
-  { from: brla, to: stableUsdt0 },
-  { from: brs, to: gnosisUsdc },
-  { from: brs, to: stableUsdt0 },
-]
 
 async function prepare(route: typeof routes[number], amount: string, sender: string, recipient: string) {
   const { from, to } = route
@@ -93,7 +80,7 @@ function SwapForm({ wallet }: { wallet: string }) {
     <h2 className="ui-heading-section">Bridge swap</h2>
     <fieldset disabled={busy} onChange={reset} className="flex flex-col gap-3">
       <label className="ui-label">Route<select className="ui-select" value={index} onChange={e => { setIndex(Number(e.target.value)); }}>
-        {routes.map(({ from, to }, i) => <option key={from.chain + '-' + to.chain} value={i}>{from.symbol} on {from.chain} → {to.label}</option>)}
+        {routes.map(({ selectionId, from, to }, i) => <option key={selectionId} value={i}>{from.symbol} on {from.chain} → {to.label}</option>)}
       </select></label>
       <label className="ui-label">Amount ({route.from.symbol})<input className="ui-input" inputMode="decimal" value={amount} onChange={e => { setAmount(e.target.value); }} /></label>
       <p className="break-all">Funding wallet: {wallet}</p>

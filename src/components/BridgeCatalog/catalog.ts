@@ -3,8 +3,13 @@ import eurc from './catalog-3561.json'
 import { targetId } from '../../preview'
 
 const catalogs: Record<string, typeof reference> = { '3500': reference, '3561': eurc }
-const pr = targetId.startsWith('pr-') ? targetId.slice(3) : ''
-export const catalogPr = Object.hasOwn(catalogs, pr) ? pr : '3500'
+const catalogByTarget: Record<string, string> = {
+  'pr-3500': '3500',
+  'pr-3561': '3561',
+  'pr-3824': '3561',
+  prod: '3561',
+}
+export const catalogPr = catalogByTarget[targetId] ?? '3500'
 export const snapshot = catalogs[catalogPr]
 
 export const assets: Record<string, { chain: string; contract: string; decimals: number }> = snapshot.assets
@@ -37,6 +42,21 @@ export const selections = snapshot.selections.map(id => {
   return { id, from, to, provider, method, rampProvider, swapProvider, family: family(from, to, provider) }
 })
 export type Selection = typeof selections[number]
+
+// Bridge swap signs EVM funding calls with the connected Privy smart wallet.
+const fundingChains: Record<string, number> = { arbitrum: 42161, base: 8453, bsc: 56, ethereum: 1, gnosis: 100, polygon: 137, stable: 988 }
+const dollarPeers = ['gnosis/USDC', 'stable/USDT0']
+const realPeers = ['polygon/BRLA', 'base/BRS']
+export const walletSwapRoutes = selections.filter(({ from, to, provider }) =>
+  provider === 'pods' && Object.hasOwn(fundingChains, assets[from].chain) &&
+  !['fiat', 'solana', 'stellar'].includes(assets[to].chain) &&
+  (from === 'base/EURC' || to === 'base/EURC' ||
+    (dollarPeers.includes(from) && realPeers.includes(to)) ||
+    (realPeers.includes(from) && dollarPeers.includes(to))))
+  .map(row => {
+    const endpoint = (key: string) => ({ ...assets[key], symbol: key.split('/')[1], token: assets[key].contract, label: label(key) })
+    return { selectionId: row.id, from: { ...endpoint(row.from), id: fundingChains[assets[row.from].chain] }, to: endpoint(row.to) }
+  })
 
 export function quoteParams(row: Selection, amountIn: string) {
   const source = assets[row.from]

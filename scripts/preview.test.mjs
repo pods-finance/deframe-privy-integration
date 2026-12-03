@@ -22,6 +22,7 @@ const targets = [
   ['staging', 'https://staging-api.pods.finance'],
   ['pr-3500', 'https://pr-3500.preview.pods.finance'],
   ['pr-3561', 'https://pr-3561.preview.pods.finance'],
+  ['pr-3824', 'https://pr-3824.preview.pods.finance'],
   ['pr-9999', 'https://pr-9999.preview.pods.finance'],
 ]
 
@@ -90,8 +91,14 @@ for (const [index, [id, origin]] of targets.entries()) {
     assert.deepEqual(client.quoteHeaders, { 'x-deframe-target': id })
     assert.deepEqual(['gnosis', 'solana', 'stellar', 'fiat'].map(client.configuredWallet), [evm, solana, stellar, ''])
     const catalog = await server.ssrLoadModule('/src/components/BridgeCatalog/catalog.ts')
-    assert.equal(catalog.catalogPr, id === 'pr-3561' ? '3561' : '3500')
-    assert.equal('base/EURC' in catalog.assets, id === 'pr-3561')
+    const supportsEurc = ['prod', 'pr-3561', 'pr-3824'].includes(id)
+    assert.equal(catalog.catalogPr, supportsEurc ? '3561' : '3500')
+    assert.equal('base/EURC' in catalog.assets, supportsEurc)
+    for (const [from, to] of [['base/USDC', 'base/EURC'], ['base/EURC', 'base/USDC']]) {
+      const route = catalog.walletSwapRoutes.find(r => r.selectionId === from + ' ' + to + ' pods -')
+      assert.equal(Boolean(route), supportsEurc)
+      if (route) assert.equal(route.from.id, 8453)
+    }
     const { deframeApiHeaders } = await server.ssrLoadModule('/src/components/Ramp/rampApi.ts')
     assert.deepEqual(deframeApiHeaders(), client.quoteHeaders)
     const source = await (await request(base + '/src/preview.ts')).text()
@@ -143,9 +150,9 @@ for (const [index, [id, origin]] of targets.entries()) {
     assert.equal(upstream.mock.callCount(), manual ? 6 : 3)
     const { pixAssets, getPixQuote } = await server.ssrLoadModule('/src/components/Ramp/pixQuote.ts')
     const eurc = pixAssets(true).find(a => a.label === 'EURC · Base')
-    assert.equal(Boolean(eurc), id === 'pr-3561')
+    assert.equal(Boolean(eurc), supportsEurc)
     const payoutAsset = pixAssets(false)[0]
-    assert.equal(payoutAsset.label, id === 'pr-3561' ? 'EURC · Base' : 'USDT0 · Stable')
+    assert.equal(payoutAsset.label, supportsEurc ? 'EURC · Base' : 'USDT0 · Stable')
     if (eurc) {
       const token = '0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42'
       upstream.mock.mockImplementationOnce(url => {

@@ -7,7 +7,7 @@ import { QRCode } from 'react-qr-code'
 import { asRecord, extractApiError, parseResponseBody, readString } from '../Ramp/rampApi'
 import { humanToRaw } from '../Ramp/rampRoutes'
 import { configuredWallet, targetPath, quoteHeaders, testSafe } from '../../preview'
-import { assets, label, quoteParams, type Selection } from './catalog'
+import { assets, label, quoteParams, walletSwapRoutes, type Selection } from './catalog'
 
 function isEvm(chain: string) {
   return !['fiat', 'solana', 'stellar'].includes(chain)
@@ -77,7 +77,7 @@ export default function QuoteCase({ row, mark }: { row: Selection; mark: (id: st
   const enabled = !!raw && BigInt(raw) > 0n && (!bound || (validAddress(input.chain, sender) && validAddress(output.chain, recipient)))
 
   const reverse = reverseSources.includes(row.from) && reverseTargets.includes(row.to)
-  const walletSwap = reverse || (reverseTargets.includes(row.from) && reverseSources.includes(row.to))
+  const walletSwap = walletSwapRoutes.some(route => route.selectionId === row.id)
   const swapParams = new URLSearchParams({ from: row.from, to: row.to, amount: value })
   if (bound && isAddress(recipient)) swapParams.set('recipient', recipient)
 

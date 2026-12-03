@@ -30,6 +30,6 @@ For a default with `yarn tester` or `./start-preview.command`, set `DEFRAME_TARG
 
 Wallet fields start empty on a fresh checkout. The route catalog supports wallet-free quotes and manual wallet entry. Sign in to Privy for connected wallets, bridge swaps, and Pix ramps. For a manual Stellar Pix payout, use the full **M address returned by that quote**. A multi-payment quote requires signing the prepared XDR.
 
-The route checklist identifies its source revision. Previews 3500 and 3561 have bundled snapshots. All other targets use the labeled 3500 reference checklist. The loopback proxy sends quote, swap-status, and action reads to the selected target.
+The route checklist identifies its source revision. Production and previews 3561 and 3824 use the EURC-enabled 3561 snapshot. Other targets use the 3500 reference checklist. The loopback proxy sends quote, swap-status, and action reads to the selected target.
 
 Run `yarn test` for the target, wallet, and proxy checks. Build with `yarn build --mode staging` and serve with `yarn preview --mode staging`. Use the same mode for both commands. Supported target modes are `prod`, `dev`, `staging`, and `pr-<number>`.

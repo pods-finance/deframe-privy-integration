@@ -148,6 +148,18 @@ for (const [index, [id, origin]] of targets.entries()) {
       previousTargetCookie = again.headers.get('set-cookie').split(';')[0]
     }
     assert.equal(upstream.mock.callCount(), manual ? 6 : 3)
+    if (id === 'prod') {
+      const { prepare } = await server.ssrLoadModule('/src/components/Swap/bridgeSwapQuote.ts')
+      const route = catalog.walletSwapRoutes.find(r => r.selectionId === 'base/USDC base/EURC pods -')
+      const depositAddress = '0x' + 'ab'.repeat(20)
+      const response = { chainId: 8453, depositAddress, quote: { originChain: 'base', destinationChain: 'base',
+        tokenIn: {contract: route.from.token, amount: '1000000'}, tokenOut: {contract: route.to.token, amount: '900000', decimals: 6},
+        quoteId: 'fixture', deadline: Math.floor(Date.now()/1000) + 60, provider: 'deframe', originAddress: evm, destinationAddress: evm } }
+      upstream.mock.mockImplementationOnce(() => Response.json(response))
+      assert.equal((await prepare(route, '1000000', evm, evm, true)).depositAddress, depositAddress)
+      upstream.mock.mockImplementationOnce(() => Response.json({ ...response, depositAddress: evm }))
+      await assert.rejects(prepare(route, '1000000', evm, evm, true), /No valid deposit address/)
+    }
     const { pixAssets, getPixQuote } = await server.ssrLoadModule('/src/components/Ramp/pixQuote.ts')
     const eurc = pixAssets(true).find(a => a.label === 'EURC · Base')
     assert.equal(Boolean(eurc), supportsEurc)

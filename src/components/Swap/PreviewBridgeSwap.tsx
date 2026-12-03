@@ -1,36 +1,10 @@
-import { quoteHeaders, testSafe } from '../../preview'
+import { testSafe } from '../../preview'
 import { useEffect, useRef, useState } from 'react'
 import { useSmartWallets } from '@privy-io/react-auth/smart-wallets'
-import { decodeFunctionData, erc20Abi, formatUnits, isAddress, isHex } from 'viem'
+import { isAddress } from 'viem'
 import { walletSwapRoutes as routes } from '../BridgeCatalog/catalog'
 import { humanToRaw } from '../Ramp/rampRoutes'
-import { asRecord, parseResponseBody, readString } from '../Ramp/rampApi'
-import type { SwapQuoteResponse } from './useSwap'
-
-async function prepare(route: typeof routes[number], amount: string, sender: string, recipient: string) {
-  const { from, to } = route
-  const search = new URLSearchParams({ originChain: from.chain, tokenIn: from.token, amountIn: amount,
-    destinationChain: to.chain, tokenOut: to.token, originAddress: sender, destinationAddress: recipient, preferredProvider: 'pods' })
-  const res = await fetch('/v2/swap/quote?' + search.toString(), { headers: quoteHeaders, cache: 'no-store', signal: AbortSignal.timeout(60000) })
-  const body = await parseResponseBody(res)
-  if (!res.ok) throw Error(readString(asRecord(asRecord(body)?.error)?.message) ?? 'Quote failed (HTTP ' + String(res.status) + ')')
-  const { quote, chainId, transactionData } = body as SwapQuoteResponse
-  if (quote.originChain !== from.chain || quote.destinationChain !== to.chain || quote.tokenIn.contract.toLowerCase() !== from.token.toLowerCase()
-    || quote.tokenOut.contract.toLowerCase() !== to.token.toLowerCase() || quote.tokenIn.amount !== amount || !quote.quoteId
-    || readString(quote.originAddress)?.toLowerCase() !== sender.toLowerCase() || readString(quote.destinationAddress)?.toLowerCase() !== recipient.toLowerCase()
-    || !['pods', 'deframe'].includes(quote.provider) || BigInt(quote.tokenOut.amount) <= 0n || Number(chainId) !== from.id
-    || !Array.isArray(transactionData) || !transactionData.length) throw Error('The API did not return the selected bridge swap.')
-  const calls = transactionData.map(tx => {
-    if (Number(tx.chainId) !== from.id || !isAddress(tx.to) || !isHex(tx.data) || BigInt(tx.value) !== 0n) throw Error('Unexpected origin transaction in quote.')
-    return { to: tx.to, data: tx.data, value: 0n }
-  })
-  const transfer = decodeFunctionData({ abi: erc20Abi, data: calls[0].data })
-  if (calls[0].to.toLowerCase() !== from.token.toLowerCase() || transfer.functionName !== 'transfer'
-    || transfer.args[1] !== BigInt(amount)) throw Error('Funding transfer does not match the quoted token and amount.')
-  const expires = Number(quote.deadline) * 1000
-  if (!Number.isFinite(expires) || expires <= Date.now()) throw Error('Quote expired. Get a fresh quote.')
-  return { quoteId: quote.quoteId, calls, expires, credit: formatUnits(BigInt(quote.tokenOut.amount), quote.tokenOut.decimals) }
-}
+import { prepare } from './bridgeSwapQuote'
 
 function SwapForm({ wallet }: { wallet: string }) {
   const { getClientForChain } = useSmartWallets()
@@ -39,7 +13,9 @@ function SwapForm({ wallet }: { wallet: string }) {
   const [amount, setAmount] = useState(entry.get('amount') ?? '1')
   const requestedRecipient = entry.get('recipient')
   const initialRecipient = testSafe && requestedRecipient?.toLowerCase() === testSafe.toLowerCase() ? testSafe : requestedRecipient && isAddress(requestedRecipient) && requestedRecipient.toLowerCase() !== wallet.toLowerCase() ? requestedRecipient : wallet
-  const [recipient, setRecipient] = useState(initialRecipient)
+  const [funding, setFunding] = useState(wallet ? 'privy' : 'safe-deposit')
+  const sender = funding === 'safe-deposit' ? testSafe : wallet
+  const [recipient, setRecipient] = useState(initialRecipient || testSafe)
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof prepare>>>()
   const [busy, setBusy] = useState(false)
   const [expired, setExpired] = useState(false)
@@ -60,12 +36,12 @@ function SwapForm({ wallet }: { wallet: string }) {
   async function getQuote() {
     if (!raw || raw === '0' || busy) return
     reset(); setBusy(true)
-    try { setQuote(await prepare(route, raw, wallet, recipient)) }
+    try { setQuote(await prepare(route, raw, sender, recipient, funding !== 'privy')) }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not prepare the swap.') }
     finally { setBusy(false) }
   }
   async function submit() {
-    if (!quote || sending.current || busy || hash) return
+    if (!quote || !('calls' in quote) || sending.current || busy || hash) return
     sending.current = true; setBusy(true); setError('')
     try {
       const signer = await getClientForChain({ id: route.from.id })
@@ -83,17 +59,25 @@ function SwapForm({ wallet }: { wallet: string }) {
         {routes.map(({ selectionId, from, to }, i) => <option key={selectionId} value={i}>{from.symbol} on {from.chain} → {to.label}</option>)}
       </select></label>
       <label className="ui-label">Amount ({route.from.symbol})<input className="ui-input" inputMode="decimal" value={amount} onChange={e => { setAmount(e.target.value); }} /></label>
-      <p className="break-all">Funding wallet: {wallet}</p>
+      <label className="ui-label">Funding method<select className="ui-select" value={funding} onChange={e => setFunding(e.target.value)}>
+        {wallet && <option value="privy">Submit with Privy</option>}
+        {wallet && <option value="wallet-deposit">Deposit from my Privy wallet</option>}
+        {testSafe && <option value="safe-deposit">Deposit from configured Safe</option>}
+      </select></label>
+      <p className="break-all">Funding wallet: {sender}</p>
       <label className="ui-label">Receive on {route.to.chain}<select className="ui-select" value={recipient} onChange={e => { setRecipient(e.target.value); }}>
         {initialRecipient.toLowerCase() !== wallet.toLowerCase() && initialRecipient.toLowerCase() !== testSafe.toLowerCase() && <option value={initialRecipient}>Selected recipient · {initialRecipient}</option>}
-        <option value={wallet}>My Privy wallet · {wallet}</option>
+        {wallet && <option value={wallet}>My Privy wallet · {wallet}</option>}
         {testSafe && wallet.toLowerCase() !== testSafe.toLowerCase() && <option value={testSafe}>Test Safe · {testSafe}</option>}
       </select></label>
     </fieldset>
     <button className="ui-btn-secondary" disabled={busy || !raw || raw === '0'} onClick={() => void getQuote()}>Get quote</button>
     {quote && <><p>You receive {quote.credit} {route.to.symbol} on {route.to.chain}.</p>
       <p className="break-all">Quote {quote.quoteId} · {expired ? 'Expired' : 'Valid until ' + new Date(quote.expires).toLocaleTimeString()}</p>
-      {hash ? <p className="break-all" role="status">Origin transaction submitted: {hash}</p>
+      {'depositAddress' in quote ? (!expired && <div>
+        <p>Send {amount} {route.from.symbol} on {route.from.chain} to this deposit address:</p>
+        <code className="break-all select-all">{quote.depositAddress}</code>
+      </div>) : hash ? <p className="break-all" role="status">Origin transaction submitted: {hash}</p>
         : <button className="ui-btn-primary" disabled={busy || expired} onClick={() => void submit()}>Submit {amount} {route.from.symbol} swap</button>}
     </>}
     {error && <p role="alert" className="ui-text-error">{error}</p>}
@@ -102,6 +86,6 @@ function SwapForm({ wallet }: { wallet: string }) {
 
 export default function PreviewBridgeSwap() {
   const { client } = useSmartWallets()
-  const wallet = client?.account.address
-  return wallet ? <SwapForm key={wallet} wallet={wallet} /> : <p role="status">Connect your Privy EVM smart wallet to swap.</p>
+  const wallet = client?.account.address ?? ''
+  return wallet || testSafe ? <SwapForm key={wallet} wallet={wallet} /> : <p role="status">Connect your Privy EVM smart wallet to swap.</p>
 }

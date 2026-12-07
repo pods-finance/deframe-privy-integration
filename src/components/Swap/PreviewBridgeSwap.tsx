@@ -14,6 +14,7 @@ function SwapForm({ wallet }: { wallet: string }) {
   const requestedRecipient = entry.get('recipient')
   const initialRecipient = testSafe && requestedRecipient?.toLowerCase() === testSafe.toLowerCase() ? testSafe : requestedRecipient && isAddress(requestedRecipient) && requestedRecipient.toLowerCase() !== wallet.toLowerCase() ? requestedRecipient : wallet
   const [funding, setFunding] = useState(wallet ? 'privy' : 'safe-deposit')
+  const [requireSettlementMode, setRequireSettlementMode] = useState(entry.get('router') === '1')
   const sender = funding === 'safe-deposit' ? testSafe : wallet
   const [recipient, setRecipient] = useState(initialRecipient || testSafe)
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof prepare>>>()
@@ -36,7 +37,7 @@ function SwapForm({ wallet }: { wallet: string }) {
   async function getQuote() {
     if (!raw || raw === '0' || busy) return
     reset(); setBusy(true)
-    try { setQuote(await prepare(route, raw, sender, recipient, funding !== 'privy')) }
+    try { setQuote(await prepare(route, raw, sender, recipient, funding !== 'privy', requireSettlementMode)) }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not prepare the swap.') }
     finally { setBusy(false) }
   }
@@ -65,6 +66,7 @@ function SwapForm({ wallet }: { wallet: string }) {
         {testSafe && <option value="safe-deposit">Deposit from configured Safe</option>}
       </select></label>
       <p className="break-all">Funding wallet: {sender}</p>
+      <label><input type="checkbox" checked={requireSettlementMode} onChange={e => setRequireSettlementMode(e.target.checked)} /> Require Universal Router {funding === 'privy' ? 'direct' : 'depositAddress'} settlement</label>
       <label className="ui-label">Receive on {route.to.chain}<select className="ui-select" value={recipient} onChange={e => { setRecipient(e.target.value); }}>
         {initialRecipient.toLowerCase() !== wallet.toLowerCase() && initialRecipient.toLowerCase() !== testSafe.toLowerCase() && <option value={initialRecipient}>Selected recipient · {initialRecipient}</option>}
         {wallet && <option value={wallet}>My Privy wallet · {wallet}</option>}

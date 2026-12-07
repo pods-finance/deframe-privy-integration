@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { customerSessions } from './scripts/customer-sessions'
+import { solanaHoldings } from './scripts/solana-holdings'
 import { targetForMode } from './scripts/tester-target.mjs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { defineConfig, loadEnv, type Connect } from 'vite'
@@ -43,7 +44,8 @@ export default defineConfig(({ mode, command }) => {
   if (solana && !isSolanaAddress(solana)) throw Error('Invalid TESTER_SOLANA_ADDRESS.')
   if (stellar && !StrKey.isValidEd25519PublicKey(stellar)) throw Error('TESTER_STELLAR_ADDRESS must be a Stellar G account.')
 
-  async function serve(req: IncomingMessage, res: ServerResponse, path: string, search: string) {
+  const pendingSolana = new Map<string, ReturnType<typeof solanaHoldings>>()
+  async function serve(req: IncomingMessage, res: ServerResponse, path: string, search: string, solanaWallet?: string) {
     if (req.method !== 'GET') {
       res.statusCode = 403
       res.end('Local tester reads only')
@@ -53,6 +55,18 @@ export default defineConfig(({ mode, command }) => {
     if (!apiKey) {
       res.statusCode = 401
       res.end('Enter a customer API key for this target.')
+      return
+    }
+    if (solanaWallet) {
+      const read = pendingSolana.get(solanaWallet) ?? solanaHoldings(solanaWallet)
+      pendingSolana.set(solanaWallet, read)
+      try {
+        const rows = await read
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(rows))
+      } finally {
+        if (pendingSolana.get(solanaWallet) === read) pendingSolana.delete(solanaWallet)
+      }
       return
     }
     const url = new URL(path, target.origin)
@@ -67,10 +81,13 @@ export default defineConfig(({ mode, command }) => {
   const proxy: Connect.NextHandleFunction = (req, res, next) => {
     const local = new URL(req.url ?? '/', origin)
     const quote = local.pathname === '/v2/swap/quote'
+    const walletTokens = /^\/v2\/wallets\/0x[0-9a-f]{40}$/i.test(local.pathname)
+    const candidate = local.pathname.match(/^\/tester\/solana-balances\/([1-9A-HJ-NP-Za-km-z]{32,44})$/)?.[1]
+    const solanaWallet = candidate && isSolanaAddress(candidate) ? candidate : undefined
     const status = /^\/v2\/swap\/status\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(local.pathname)
     const action = /^\/actions\/[a-f0-9]{24}$/i.test(local.pathname)
     const customerKey = local.pathname === '/tester/customer-key'
-    if (!quote && !status && !action && !customerKey) {
+    if (!quote && !status && !action && !customerKey && !walletTokens && !solanaWallet) {
       next()
       return
     }
@@ -87,7 +104,8 @@ export default defineConfig(({ mode, command }) => {
       res.end()
       return
     }
-    const operation = customerKey && sessions ? sessions.handle(req, res) : serve(req, res, local.pathname, quote ? local.search : '')
+    const search = walletTokens ? '?include=tokens&includeHistory=false' : quote ? local.search : ''
+    const operation = customerKey && sessions ? sessions.handle(req, res) : serve(req, res, local.pathname, search, solanaWallet)
     void operation.catch(() => {
       res.statusCode = 502
       res.end('Could not reach the selected API')

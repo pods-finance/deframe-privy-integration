@@ -4,14 +4,17 @@ import type { walletSwapRoutes as routes } from '../BridgeCatalog/catalog'
 import { asRecord, parseResponseBody, readString } from '../Ramp/rampApi'
 import type { SwapQuoteResponse } from './useSwap'
 
-export async function prepare(route: typeof routes[number], amount: string, sender: string, recipient: string, depositOnly: boolean) {
+export async function prepare(route: typeof routes[number], amount: string, sender: string, recipient: string, depositOnly: boolean, requireSettlementMode = false) {
   const { from, to } = route
   const search = new URLSearchParams({ originChain: from.chain, tokenIn: from.token, amountIn: amount,
     destinationChain: to.chain, tokenOut: to.token, originAddress: sender, destinationAddress: recipient, preferredProvider: 'pods' })
+  const mode = depositOnly ? 'depositAddress' : 'direct'
+  if (requireSettlementMode) search.set('settlementMode', mode)
   const res = await fetch('/v2/swap/quote?' + search.toString(), { headers: quoteHeaders, cache: 'no-store', signal: AbortSignal.timeout(60000) })
   const body = await parseResponseBody(res)
   if (!res.ok) throw Error(readString(asRecord(asRecord(body)?.error)?.message) ?? 'Quote failed (HTTP ' + String(res.status) + ')')
   const { quote, chainId, transactionData } = body as SwapQuoteResponse
+  if (requireSettlementMode && quote?.settlementMode !== mode) throw Error('The API did not confirm the requested settlement mode.')
   if (quote.originChain !== from.chain || quote.destinationChain !== to.chain || quote.tokenIn.contract.toLowerCase() !== from.token.toLowerCase()
     || quote.tokenOut.contract.toLowerCase() !== to.token.toLowerCase() || quote.tokenIn.amount !== amount || !quote.quoteId
     || readString(quote.originAddress)?.toLowerCase() !== sender.toLowerCase() || readString(quote.destinationAddress)?.toLowerCase() !== recipient.toLowerCase()

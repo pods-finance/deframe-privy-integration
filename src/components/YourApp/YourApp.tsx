@@ -10,10 +10,11 @@ import PreviewBridgeSwap from '../Swap/PreviewBridgeSwap';
 import Swap from '../Swap';
 import Transfer from '../Transfer/Transfer';
 import Wallets from '../Wallets';
+import WalletBalances from '../TokenBalances/WalletBalances';
 import { WalletProvider } from '../Wallets/WalletContext';
 import { useWalletContext } from '../Wallets/useWalletContext';
 
-type Tab = 'app' | 'transfer' | 'swap' | 'kyc' | 'ramp' | 'pix-onramp' | 'pix-offramp' | 'bridge-swap' | 'deframe';
+type Tab = 'app' | 'transfer' | 'swap' | 'kyc' | 'ramp' | 'pix-onramp' | 'pix-offramp' | 'bridge-swap' | 'deframe' | 'balances';
 
 function TabPanel({ children }: { children: React.ReactNode }) {
   return (
@@ -88,6 +89,7 @@ function AppTabContent() {
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'bridge-swap', label: 'Bridge swap' },
+  { id: 'balances', label: 'Wallet balances' },
   { id: 'swap', label: 'Custom swap' },
   { id: 'ramp', label: 'Ramp catalog' },
   { id: 'pix-onramp', label: 'Pix onramp' },
@@ -96,7 +98,7 @@ const TABS: { id: Tab; label: string }[] = [
 
 const YourApp = () => {
   const { ready, authenticated, user, logout } = usePrivy();
-  const routes: Record<string, Tab> = { [targetPath + '/pix']: 'pix-onramp', [targetPath + '/ramp']: 'ramp', [targetPath + '/custom']: 'swap' };
+  const routes: Record<string, Tab> = { [targetPath + '/balances']: 'balances', [targetPath + '/pix']: 'pix-onramp', [targetPath + '/ramp']: 'ramp', [targetPath + '/custom']: 'swap' };
   const [activeTab, setActiveTab] = useState<Tab>(routes[window.location.pathname] ?? 'bridge-swap');
 
   if (!ready) {
@@ -141,7 +143,7 @@ const YourApp = () => {
           </nav>
         </header>
 
-        {activeTab === 'bridge-swap' ? <PreviewBridgeSwap /> : activeTab === 'pix-onramp' || activeTab === 'pix-offramp' ? (
+        {activeTab === 'balances' ? <WalletBalances /> : activeTab === 'bridge-swap' ? <PreviewBridgeSwap /> : activeTab === 'pix-onramp' || activeTab === 'pix-offramp' ? (
           <PixRampTab onramp={activeTab === 'pix-onramp'} />
         ) : (
           <WalletProvider>

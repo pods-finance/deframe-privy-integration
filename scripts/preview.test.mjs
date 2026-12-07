@@ -134,6 +134,11 @@ for (const [index, [id, origin]] of targets.entries()) {
       assert.equal(res.status, 200)
       assert.equal(await res.text(), path)
     }
+    const balances = '/v2/wallets/0x' + 'ab'.repeat(20)
+    const holdings = await request(base + balances + '?include=all', {headers: {...headers, cookie}})
+    assert.equal(holdings.status, 200)
+    assert.equal(await holdings.text(), balances + '?include=tokens&includeHistory=false')
+    assert.equal((await request(base + balances, {headers: {...headers, cookie, origin: 'https://example.invalid'}})).status, 403)
     for (const options of [{}, { headers: { 'x-deframe-target': 'other' } },
       { headers: { ...client.quoteHeaders, origin: 'http://example.invalid' } },
       { method: 'POST', headers: client.quoteHeaders }]) {
@@ -147,7 +152,7 @@ for (const [index, [id, origin]] of targets.entries()) {
       const again = await request(endpoint, { method: 'PUT', headers: { ...headers, authorization: 'Bearer ' + entered } })
       previousTargetCookie = again.headers.get('set-cookie').split(';')[0]
     }
-    assert.equal(upstream.mock.callCount(), manual ? 6 : 3)
+    assert.equal(upstream.mock.callCount(), manual ? 7 : 4)
     if (id === 'prod') {
       const { prepare } = await server.ssrLoadModule('/src/components/Swap/bridgeSwapQuote.ts')
       const route = catalog.walletSwapRoutes.find(r => r.selectionId === 'base/USDC base/EURC pods -')
@@ -159,6 +164,13 @@ for (const [index, [id, origin]] of targets.entries()) {
       assert.equal((await prepare(route, '1000000', evm, evm, true)).depositAddress, depositAddress)
       upstream.mock.mockImplementationOnce(() => Response.json({ ...response, depositAddress: evm }))
       await assert.rejects(prepare(route, '1000000', evm, evm, true), /No valid deposit address/)
+      for (const [depositOnly, mode] of [[true, 'depositAddress'], [false, 'direct']]) {
+        upstream.mock.mockImplementationOnce(url => {
+          assert.equal(new URL(url, base).searchParams.get('settlementMode'), mode)
+          return Response.json(response)
+        })
+        await assert.rejects(prepare(route, '1000000', evm, evm, depositOnly, true), /did not confirm the requested settlement mode/)
+      }
     }
     const { pixAssets, getPixQuote } = await server.ssrLoadModule('/src/components/Ramp/pixQuote.ts')
     const eurc = pixAssets(true).find(a => a.label === 'EURC · Base')
